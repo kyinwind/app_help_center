@@ -1,3 +1,9 @@
+## 0.2.9
+
+- 提示用户反馈信息时需要输入邮箱，否则作者无法反馈
+
+
+
 ## 0.2.8
 
 - Added SwiftHelpCenter-compatible local and remote training videos.

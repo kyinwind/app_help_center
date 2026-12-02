@@ -1,3 +1,14 @@
+## 0.2.11
+
+- Fixed must-read fallback so bundled notices still appear when the optional
+  remote announcement request fails.
+- Fixed concurrent initial loads announcing remote readiness too early.
+- Prevented repeated must-read confirmation submissions and route pops.
+- Restored the declared Flutter 3.22 compatibility for the must-read dialog.
+- Fixed stale language-controller listeners when entry configuration changes.
+- Aligned QQ-group-only submission behavior with SwiftHelpCenter by reporting
+  it as informational instead of a successful submission.
+
 ## 0.2.10
 
 - Added `HelpAnnouncement.mustRead` and a blocking confirmation dialog that supports one or many notices in a single window (`MustReadAnnouncementPrompt`, `MustReadAnnouncementDialog`). Confirmation is persisted separately from read state and survives restarts; `markAllAsRead()` does not replace confirmation.

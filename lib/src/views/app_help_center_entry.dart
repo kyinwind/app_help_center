@@ -75,7 +75,7 @@ class _AppHelpCenterButtonState extends State<AppHelpCenterButton> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller ||
         oldWidget.config != widget.config) {
-      _detachController();
+      _detachController(localeController: oldWidget.localeController);
       _attachController();
     } else if (oldWidget.localeController != widget.localeController) {
       oldWidget.localeController?.removeListener(_changed);
@@ -93,9 +93,9 @@ class _AppHelpCenterButtonState extends State<AppHelpCenterButton> {
     _controller.load();
   }
 
-  void _detachController() {
+  void _detachController({AppHelpCenterLocaleController? localeController}) {
     _controller.removeListener(_changed);
-    widget.localeController?.removeListener(_changed);
+    (localeController ?? widget.localeController)?.removeListener(_changed);
     if (_ownsController) {
       _controller.reviewPromptManager?.dispose();
       _controller.dispose();

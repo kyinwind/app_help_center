@@ -30,6 +30,12 @@ class FeedbackService {
     var didSubmit = false;
 
     for (final channel in channels) {
+      if (channel == HelpFeedbackChannel.qqGroup) {
+        lastError = StateError(
+          'The QQ group is informational and cannot submit feedback.',
+        );
+        continue;
+      }
       try {
         switch (channel) {
           case HelpFeedbackChannel.email:
@@ -45,9 +51,8 @@ class FeedbackService {
           case HelpFeedbackChannel.custom:
             await config.submitHandler?.call(payload);
           case HelpFeedbackChannel.qqGroup:
-            // Informational channel: the QQ group details are shown in the UI,
-            // there is nothing to submit.
-            break;
+            // Handled before the switch so it cannot count as a submission.
+            continue;
         }
         didSubmit = true;
       } catch (error) {

@@ -219,7 +219,8 @@ void main() {
     expect(items!.map((item) => item.id), ['local', 'remote']);
   });
 
-  test('failed remote fetch suppresses the prompt for this launch', () async {
+  test('failed remote fetch still presents bundled must-read notices',
+      () async {
     final controller = AppHelpCenterController(
       config: AppHelpCenterConfig(
         appName: 'Demo',
@@ -234,7 +235,69 @@ void main() {
       timeout: const Duration(milliseconds: 100),
     );
 
-    expect(items, isNull);
+    expect(items, hasLength(1));
+    expect(items!.single.id, 'local');
+  });
+
+  test('concurrent initial loads wait for the same announcement request',
+      () async {
+    final gate = Completer<void>();
+    final controller = AppHelpCenterController(
+      config: AppHelpCenterConfig(
+        appName: 'Demo',
+        announcements: [notice('local', mustRead: true)],
+        remoteAnnouncementsUrl: Uri.parse('https://example.com/a.json'),
+      ),
+      announcementService: _DeferredFlagsAnnouncementService(
+        gate.future,
+        [notice('remote', mustRead: true)],
+      ),
+    );
+
+    final firstLoad = controller.load(
+      remoteSources: const {HelpCenterRemoteSource.announcements},
+    );
+    final secondLoad = controller.load(
+      remoteSources: const {HelpCenterRemoteSource.announcements},
+    );
+    var ready = false;
+    controller.remoteAnnouncementsReady.then((_) => ready = true);
+
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(ready, isFalse);
+    gate.complete();
+    await Future.wait([firstLoad, secondLoad]);
+
+    final items = await controller.prepareMustReadPromptIfNeeded();
+    expect(items!.map((item) => item.id), ['local', 'remote']);
+  });
+
+  testWidgets('confirm button ignores repeated taps while saving',
+      (tester) async {
+    final gate = Completer<void>();
+    var confirmations = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: MustReadAnnouncementDialog(
+          items: [notice('a', mustRead: true)],
+          accentColor: Colors.blue,
+          l10n: const AppHelpCenterLocalizations(locale: Locale('en')),
+          openUrl: (_) async {},
+          confirm: () async {
+            confirmations++;
+            await gate.future;
+          },
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('I understand'));
+    await tester.tap(find.byType(FilledButton));
+    await tester.pump();
+    expect(confirmations, 1);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    gate.complete();
+    await tester.pump();
   });
 
   testWidgets('dialog shows a single notice and confirms it', (tester) async {

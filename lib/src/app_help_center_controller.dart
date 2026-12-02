@@ -107,6 +107,7 @@ class AppHelpCenterController extends ChangeNotifier {
   bool _didFetchRemoteVersionSupplements = false;
   bool _didFetchRemoteFaqItems = false;
   bool _didFetchRemoteTrainingVideos = false;
+  Future<void>? _remoteAnnouncementsInFlight;
   int _announcementRequestGeneration = 0;
   int _versionRequestGeneration = 0;
   int _faqRequestGeneration = 0;
@@ -118,7 +119,6 @@ class AppHelpCenterController extends ChangeNotifier {
   Set<String> _acknowledgedMustReadIds = {};
   Map<String, bool> _remoteMustReadOverrides = const {};
   bool _didCompleteRemoteAnnouncementsFetch = false;
-  bool _remoteAnnouncementsFetchFailed = false;
   final _remoteAnnouncementsReady = Completer<void>();
   List<VersionHistoryItem> _versionHistory = const [];
   List<HelpAnnouncement> _localAnnouncements = const [];
@@ -438,7 +438,6 @@ class AppHelpCenterController extends ChangeNotifier {
       ]);
     }
 
-    if (_remoteAnnouncementsFetchFailed) return null;
     return consumeMustReadPromptIfNeeded();
   }
 
@@ -453,7 +452,6 @@ class AppHelpCenterController extends ChangeNotifier {
     _readAnnouncementIds = {};
     _acknowledgedMustReadIds = {};
     _didPresentMustReadPromptThisLaunch = false;
-    _remoteAnnouncementsFetchFailed = false;
     notifyListeners();
   }
 
@@ -550,13 +548,30 @@ class AppHelpCenterController extends ChangeNotifier {
 
   /// Fetches remote announcements, replacing the last successful snapshot.
   Future<void> fetchRemoteAnnouncements({bool ifNeeded = false}) async {
-    if (config.remoteAnnouncementsUrl == null ||
-        (ifNeeded && _didFetchRemoteAnnouncements)) {
+    if (config.remoteAnnouncementsUrl == null) {
       _didCompleteRemoteAnnouncementsFetch = true;
       _markRemoteAnnouncementsReady();
       return;
     }
+    if (ifNeeded && _didFetchRemoteAnnouncements) {
+      // Another entry point may have started the same initial request. Wait for
+      // that request instead of announcing readiness before it actually ends.
+      await _remoteAnnouncementsInFlight;
+      return;
+    }
     _didFetchRemoteAnnouncements = true;
+    final request = _performRemoteAnnouncementsFetch();
+    _remoteAnnouncementsInFlight = request;
+    try {
+      await request;
+    } finally {
+      if (identical(_remoteAnnouncementsInFlight, request)) {
+        _remoteAnnouncementsInFlight = null;
+      }
+    }
+  }
+
+  Future<void> _performRemoteAnnouncementsFetch() async {
     final generation = ++_announcementRequestGeneration;
     _isLoadingRemoteAnnouncements = true;
     _remoteErrors.remove('announcements');
@@ -566,12 +581,10 @@ class AppHelpCenterController extends ChangeNotifier {
       if (generation == _announcementRequestGeneration) {
         _remoteAnnouncements = result.items;
         _remoteMustReadOverrides = result.mustReadOverrides;
-        _remoteAnnouncementsFetchFailed = false;
       }
     } catch (error) {
       if (generation == _announcementRequestGeneration) {
         _remoteErrors['announcements'] = error;
-        _remoteAnnouncementsFetchFailed = true;
       }
     } finally {
       if (generation == _announcementRequestGeneration) {

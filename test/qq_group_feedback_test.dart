@@ -206,17 +206,20 @@ void main() {
     });
     final service = FeedbackService(client: client);
 
-    await service.submit(
-      config: HelpFeedbackConfig(
-        qqGroup: const HelpQqGroupConfig(
-          groupNumber: '123',
-          description: 'desc',
+    await expectLater(
+      service.submit(
+        config: HelpFeedbackConfig(
+          qqGroup: const HelpQqGroupConfig(
+            groupNumber: '123',
+            description: 'desc',
+          ),
+        ),
+        payload: const HelpFeedbackPayload(
+          content: 'hello',
+          channels: [HelpFeedbackChannel.qqGroup],
         ),
       ),
-      payload: const HelpFeedbackPayload(
-        content: 'hello',
-        channels: [HelpFeedbackChannel.qqGroup],
-      ),
+      throwsStateError,
     );
 
     expect(requests, isEmpty);

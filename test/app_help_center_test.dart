@@ -601,7 +601,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(TextButton, 'Help Center'));
+    await tester.tap(find.text('Help Center'));
     await tester.pumpAndSettle();
     expect(find.byType(AppHelpCenterPage), findsOneWidget);
     expect(find.text('No version history yet'), findsOneWidget);

@@ -214,7 +214,7 @@ class _AnnouncementCard extends StatelessWidget {
   }
 }
 
-class _Footer extends StatelessWidget {
+class _Footer extends StatefulWidget {
   const _Footer({
     required this.accentColor,
     required this.confirm,
@@ -226,13 +226,31 @@ class _Footer extends StatelessWidget {
   final AppHelpCenterLocalizations l10n;
 
   @override
+  State<_Footer> createState() => _FooterState();
+}
+
+class _FooterState extends State<_Footer> {
+  var _isConfirming = false;
+
+  Future<void> _confirm() async {
+    if (_isConfirming) return;
+    setState(() => _isConfirming = true);
+    try {
+      await widget.confirm();
+    } catch (_) {
+      if (mounted) setState(() => _isConfirming = false);
+      rethrow;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Column(
         children: [
           Text(
-            l10n.text('mustRead.footerHint'),
+            widget.l10n.text('mustRead.footerHint'),
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall,
           ),
@@ -242,13 +260,18 @@ class _Footer extends StatelessWidget {
             height: 48,
             child: FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: accentColor,
+                backgroundColor: widget.accentColor,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8),
                 ),
               ),
-              onPressed: () => confirm(),
-              child: Text(l10n.text('mustRead.confirm')),
+              onPressed: _isConfirming ? null : _confirm,
+              child: _isConfirming
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(widget.l10n.text('mustRead.confirm')),
             ),
           ),
         ],
@@ -392,7 +415,7 @@ class _MustReadAnnouncementPromptState
 
   Widget _dialogContent(BuildContext context, List<HelpAnnouncement> items) {
     final navigator = Navigator.of(context);
-    return PopScope<void>(
+    return PopScope(
       canPop: false,
       child: MustReadAnnouncementDialog(
         items: items,

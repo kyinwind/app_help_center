@@ -33,7 +33,7 @@ pure Flutter/Dart UI and models.
 
 ```yaml
 dependencies:
-  app_help_center: ^0.2.10
+  app_help_center: ^0.2.11
 ```
 
 ### Flutter SDK compatibility

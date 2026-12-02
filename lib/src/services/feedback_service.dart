@@ -36,12 +36,18 @@ class FeedbackService {
             await _sendEmail(config, payload);
           case HelpFeedbackChannel.webForm:
             await _openWebForm(config);
+          // ignore: deprecated_member_use
           case HelpFeedbackChannel.discordWebhook:
+            // ignore: deprecated_member_use
             await _sendDiscord(config, payload);
           case HelpFeedbackChannel.dingTalkWebhook:
             await _sendDingTalk(config, payload);
           case HelpFeedbackChannel.custom:
             await config.submitHandler?.call(payload);
+          case HelpFeedbackChannel.qqGroup:
+            // Informational channel: the QQ group details are shown in the UI,
+            // there is nothing to submit.
+            break;
         }
         didSubmit = true;
       } catch (error) {

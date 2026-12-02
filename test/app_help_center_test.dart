@@ -2,9 +2,6 @@ import 'dart:convert';
 import 'dart:async';
 
 import 'package:app_help_center/app_help_center.dart';
-import 'package:app_help_center/src/services/announcement_service.dart';
-import 'package:app_help_center/src/services/feedback_service.dart';
-import 'package:app_help_center/src/services/version_supplement_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';

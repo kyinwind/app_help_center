@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app_help_center_config.dart';
 import '../app_help_center_controller.dart';
 import '../l10n/app_help_center_localizations.dart';
+import '../models/app_help_center_locale.dart';
 import 'app_help_center_page.dart';
 
 /// Opens the standard help-center page with a Material route.
@@ -10,6 +11,7 @@ Future<T?> showAppHelpCenter<T>(
   BuildContext context, {
   required AppHelpCenterConfig config,
   AppHelpCenterController? controller,
+  AppHelpCenterLocaleController? localeController,
   String? title,
   String? subtitle,
   bool fullscreenDialog = false,
@@ -20,6 +22,7 @@ Future<T?> showAppHelpCenter<T>(
       builder: (_) => AppHelpCenterPage(
         config: config,
         controller: controller,
+        localeController: localeController,
         title: title,
         subtitle: subtitle,
       ),
@@ -34,6 +37,7 @@ class AppHelpCenterButton extends StatefulWidget {
     super.key,
     required this.config,
     this.controller,
+    this.localeController,
     this.title,
     this.subtitle,
     this.label,
@@ -44,6 +48,7 @@ class AppHelpCenterButton extends StatefulWidget {
 
   final AppHelpCenterConfig config;
   final AppHelpCenterController? controller;
+  final AppHelpCenterLocaleController? localeController;
   final String? title;
   final String? subtitle;
   final String? label;
@@ -72,6 +77,9 @@ class _AppHelpCenterButtonState extends State<AppHelpCenterButton> {
         oldWidget.config != widget.config) {
       _detachController();
       _attachController();
+    } else if (oldWidget.localeController != widget.localeController) {
+      oldWidget.localeController?.removeListener(_changed);
+      widget.localeController?.addListener(_changed);
     }
   }
 
@@ -80,11 +88,14 @@ class _AppHelpCenterButtonState extends State<AppHelpCenterButton> {
     _controller =
         widget.controller ?? AppHelpCenterController(config: widget.config);
     _controller.addListener(_changed);
+    widget.localeController?.addListener(_changed);
+    widget.localeController?.load();
     _controller.load();
   }
 
   void _detachController() {
     _controller.removeListener(_changed);
+    widget.localeController?.removeListener(_changed);
     if (_ownsController) {
       _controller.reviewPromptManager?.dispose();
       _controller.dispose();
@@ -105,9 +116,12 @@ class _AppHelpCenterButtonState extends State<AppHelpCenterButton> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppHelpCenterLocalizations.of(
-      context,
-      locale: widget.config.locale,
+    final l10n = AppHelpCenterLocalizations(
+      locale: resolveAppHelpCenterLocale(
+        context,
+        localeController: widget.localeController,
+        fallbackLocale: widget.config.locale,
+      ),
       overrides: widget.config.copyOverrides,
     );
     final icon = Stack(
@@ -122,7 +136,8 @@ class _AppHelpCenterButtonState extends State<AppHelpCenterButton> {
               width: 8,
               height: 8,
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.error,
+                color: widget.config.unreadColor ??
+                    Theme.of(context).colorScheme.error,
                 shape: BoxShape.circle,
               ),
             ),
@@ -137,6 +152,7 @@ class _AppHelpCenterButtonState extends State<AppHelpCenterButton> {
         context,
         config: widget.config,
         controller: _controller,
+        localeController: widget.localeController,
         title: widget.title,
         subtitle: widget.subtitle,
         fullscreenDialog: widget.fullscreenDialog,

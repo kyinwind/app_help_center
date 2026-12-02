@@ -1,8 +1,20 @@
-## 0.2.9
+## 0.2.10
 
-- 提示用户反馈信息时需要输入邮箱，否则作者无法反馈
-
-
+- Added `HelpAnnouncement.mustRead` and a blocking confirmation dialog that supports one or many notices in a single window (`MustReadAnnouncementPrompt`, `MustReadAnnouncementDialog`). Confirmation is persisted separately from read state and survives restarts; `markAllAsRead()` does not replace confirmation.
+- Added explicit `mustRead` flag tracking for remote announcements: a remote item that omits the field no longer clears a locally configured `mustRead: true` for the same id. Added `AnnouncementService.fetchWithFlags` and `parseAnnouncementsWithFlags` while keeping `fetch` compatible.
+- Added QQ group feedback channel (`HelpQqGroupConfig`) with group number, host description, copy action, and optional QR image supplied as an `ImageProvider`.
+- Discord is deprecated: it is no longer shown in the feedback UI or `availableChannels`, but its enum value, config field, sending code, and screenshot code remain for compatibility. Hosts that configured only Discord must add another channel before upgrading.
+- Added `AppHelpCenterLocaleController` with system / Simplified Chinese / English preferences, persistence, and `AppHelpCenterLanguageSelector`. All help center entries accept the controller and rebuild when the preference changes.
+- Added `AppHelpCenterConfig.accentColor` and `unreadColor` overrides.
+- Added `HelpFeedbackConfig.appVersion` and `buildNumber`, included in collected feedback system information.
+- Unified icon tile sizes for the help center header (44/22) and the training-video row tile (34/17); quick links and announcement rows keep bare icons.
+- The feedback form shows a persistent hint that contact information is required for the developer to reply.
+- Fixed the feedback page opening without any input fields when a QQ group was configured next to another channel: the group card now shows alongside the form instead of replacing it, and the group is no longer pre-selected by default.
+- Fixed date formatting when the host app does not wire up `flutter_localizations` (previously `LocaleDataException` on language switch) and for unsupported device locales, which now fall back to English.
+- The must-read prompt now refreshes announcements only (no duplicate FAQ, version, or video requests), waits on `remoteAnnouncementsReady` instead of polling, and is claimed once per process rather than once per controller.
+- `load()` accepts `remoteSources` for partial refreshes, and `AppHelpCenterLocaleController` accepts a `storageKey`.
+- Fixed `"mustRead": null` in remote JSON being treated as an explicit `false` and clearing a locally configured `mustRead: true`.
+- Exported `AnnouncementService`, `FeedbackService`, `VersionSupplementService`, `SystemInfoProvider`, and `HelpLinkLauncher` so hosts can inject custom implementations.
 
 ## 0.2.8
 

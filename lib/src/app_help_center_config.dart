@@ -46,6 +46,8 @@ class AppHelpCenterConfig {
     this.onOpenSupport,
     this.onOpenRating,
     this.locale,
+    this.accentColor,
+    this.unreadColor,
     this.copyOverrides = const {},
     this.refreshRemoteOnOpen = true,
     this.showOnlyLatestVersionByDefault = true,
@@ -113,7 +115,15 @@ class AppHelpCenterConfig {
   final Future<void> Function()? onOpenRating;
 
   /// Locale used for built-in strings and date formatting.
+  ///
+  /// Used only when no [AppHelpCenterLocaleController] is supplied.
   final Locale? locale;
+
+  /// Optional override for the built-in accent color.
+  final Color? accentColor;
+
+  /// Optional override for unread indicators and badges.
+  final Color? unreadColor;
 
   /// String overrides keyed by the built-in localization keys.
   final Map<String, String> copyOverrides;
@@ -129,6 +139,10 @@ class AppHelpCenterConfig {
 
   /// SharedPreferences key for read announcement ids.
   final String announcementStorageKey;
+
+  /// Derived key for must-read confirmation ids.
+  String get mustReadAcknowledgementKey =>
+      '$announcementStorageKey.mustReadAcknowledged';
 
   /// Whether existing versions are treated as read on first load.
   final bool markExistingVersionsAsReadOnFirstLoad;

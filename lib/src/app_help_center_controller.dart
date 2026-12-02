@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'app_help_center_config.dart';
+import 'l10n/date_formatting.dart';
 import 'models/help_announcement.dart';
 import 'models/help_faq_item.dart';
 import 'models/help_quick_link.dart';
@@ -14,6 +17,25 @@ import 'services/feedback_service.dart';
 import 'services/help_link_launcher.dart';
 import 'services/training_video_service.dart';
 import 'services/version_supplement_service.dart';
+
+/// Remote sources that [AppHelpCenterController.load] can refresh.
+///
+/// Pass a subset when only part of the page is being shown, for example the
+/// must-read prompt only needs announcements.
+enum HelpCenterRemoteSource {
+  /// Remote announcements (`config.remoteAnnouncementsUrl`).
+  announcements,
+
+  /// Remote version-history supplements
+  /// (`config.remoteVersionSupplementUrl`).
+  versionSupplements,
+
+  /// Remote FAQ items (`config.remoteFaqUrl`).
+  faq,
+
+  /// Remote training videos (`config.trainingVideos.remoteUrl`).
+  trainingVideos,
+}
 
 /// State controller for AppHelpCenterPage.
 ///
@@ -93,6 +115,11 @@ class AppHelpCenterController extends ChangeNotifier {
   DateTime _lastViewedVersionPublishedAt =
       DateTime.fromMillisecondsSinceEpoch(0);
   Set<String> _readAnnouncementIds = {};
+  Set<String> _acknowledgedMustReadIds = {};
+  Map<String, bool> _remoteMustReadOverrides = const {};
+  bool _didCompleteRemoteAnnouncementsFetch = false;
+  bool _remoteAnnouncementsFetchFailed = false;
+  final _remoteAnnouncementsReady = Completer<void>();
   List<VersionHistoryItem> _versionHistory = const [];
   List<HelpAnnouncement> _localAnnouncements = const [];
   List<HelpAnnouncement> _remoteAnnouncements = const [];
@@ -101,8 +128,25 @@ class AppHelpCenterController extends ChangeNotifier {
   List<TrainingVideo> _localTrainingVideos = const [];
   List<TrainingVideo> _remoteTrainingVideos = const [];
 
+  /// Process-wide claim flag: the must-read prompt is shown at most once per
+  /// app launch, so two controller instances (desktop windows, recreated
+  /// controllers) cannot both show it. Matches SwiftHelpCenter's singleton.
+  static bool _didPresentMustReadPromptThisLaunch = false;
+
+  /// Resets the process-wide must-read prompt claim. Intended for tests.
+  @visibleForTesting
+  static void debugResetMustReadPromptLaunchState() {
+    _didPresentMustReadPromptThisLaunch = false;
+  }
+
   /// Whether the controller is loading initial or remote data.
   bool get isLoading => _isLoading;
+
+  /// Completes when the first remote announcement fetch finishes, whether it
+  /// succeeded or failed.
+  ///
+  /// Completes immediately when no remote announcement source is configured.
+  Future<void> get remoteAnnouncementsReady => _remoteAnnouncementsReady.future;
 
   /// Whether remote announcements are loading.
   bool get isLoadingRemoteAnnouncements => _isLoadingRemoteAnnouncements;
@@ -133,12 +177,46 @@ class AppHelpCenterController extends ChangeNotifier {
 
   /// Sorted, non-expired announcements from local and remote sources.
   List<HelpAnnouncement> get announcements {
-    final byId = <String, HelpAnnouncement>{
+    final localById = <String, HelpAnnouncement>{
       for (final item in _localAnnouncements) item.id: item,
+    };
+    final byId = <String, HelpAnnouncement>{
+      ...localById,
       for (final item in _remoteAnnouncements) item.id: item,
     };
-    return _sortAnnouncements(byId.values.where((item) => !item.isExpired));
+    final merged = byId.values.map((item) {
+      final override = _remoteMustReadOverrides[item.id];
+      if (override != null) {
+        return item.mustRead == override
+            ? item
+            : item.copyWith(mustRead: override);
+      }
+      // A remote item that omits mustRead inherits the local value for the
+      // same id, matching Swift's decodeIfPresent-based merge.
+      final local = localById[item.id];
+      if (!item.mustReadWasExplicit &&
+          local != null &&
+          local.mustRead != item.mustRead) {
+        return item.copyWith(mustRead: local.mustRead);
+      }
+      return item;
+    });
+    return _sortAnnouncements(merged.where((item) => !item.isExpired));
   }
+
+  /// Visible announcements that require an explicit acknowledgement.
+  List<HelpAnnouncement> get pendingMustReadAnnouncements {
+    return announcements
+        .where(
+          (item) =>
+              item.mustRead && !_acknowledgedMustReadIds.contains(item.id),
+        )
+        .toList(growable: false);
+  }
+
+  /// Whether any visible must-read announcement is still unacknowledged.
+  bool get hasPendingMustReadAnnouncements =>
+      pendingMustReadAnnouncements.isNotEmpty;
 
   /// FAQ items from local config and remote FAQ JSON.
   List<HelpFaqItem> get faqItems {
@@ -202,23 +280,34 @@ class AppHelpCenterController extends ChangeNotifier {
   /// Loads persisted state and optionally refreshes remote content in parallel.
   ///
   /// Set [forceRemoteRefresh] for pull-to-refresh or an explicit retry. Normal
-  /// loads fetch each configured source at most once.
+  /// loads fetch each configured source at most once. Pass [remoteSources] to
+  /// refresh only part of the page, for example the must-read prompt only needs
+  /// [HelpCenterRemoteSource.announcements].
   Future<void> load({
     bool refreshRemote = true,
     bool forceRemoteRefresh = false,
+    Set<HelpCenterRemoteSource>? remoteSources,
   }) async {
     _isLoading = true;
     _lastError = null;
     notifyListeners();
 
     try {
+      // Announcement and version cards format dates, so make sure intl has the
+      // symbol data for the built-in languages before the first build.
+      await ensureHelpCenterDateFormatting();
       await _loadReadState();
       if (refreshRemote) {
+        final sources = remoteSources ?? HelpCenterRemoteSource.values.toSet();
         await Future.wait([
-          fetchRemoteAnnouncements(ifNeeded: !forceRemoteRefresh),
-          fetchRemoteVersionSupplements(ifNeeded: !forceRemoteRefresh),
-          fetchRemoteFaqItems(ifNeeded: !forceRemoteRefresh),
-          fetchRemoteTrainingVideos(ifNeeded: !forceRemoteRefresh),
+          if (sources.contains(HelpCenterRemoteSource.announcements))
+            fetchRemoteAnnouncements(ifNeeded: !forceRemoteRefresh),
+          if (sources.contains(HelpCenterRemoteSource.versionSupplements))
+            fetchRemoteVersionSupplements(ifNeeded: !forceRemoteRefresh),
+          if (sources.contains(HelpCenterRemoteSource.faq))
+            fetchRemoteFaqItems(ifNeeded: !forceRemoteRefresh),
+          if (sources.contains(HelpCenterRemoteSource.trainingVideos))
+            fetchRemoteTrainingVideos(ifNeeded: !forceRemoteRefresh),
         ]);
       }
     } catch (error) {
@@ -295,14 +384,76 @@ class AppHelpCenterController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Records explicit acknowledgement for the given must-read announcements.
+  ///
+  /// Pass no [items] to acknowledge every current pending announcement. Like
+  /// SwiftHelpCenter, this also marks the items as read, but [markAllAsRead]
+  /// does not count as an acknowledgement.
+  Future<void> acknowledgeMustReadAnnouncements([
+    List<HelpAnnouncement>? items,
+  ]) async {
+    final targets = (items ?? pendingMustReadAnnouncements).where(
+      (item) => item.mustRead && !_acknowledgedMustReadIds.contains(item.id),
+    );
+    if (targets.isEmpty) return;
+
+    _acknowledgedMustReadIds = {
+      ..._acknowledgedMustReadIds,
+      for (final item in targets) item.id,
+    };
+    await storage.setAcknowledgedMustReadIds(
+      config.mustReadAcknowledgementKey,
+      _acknowledgedMustReadIds,
+    );
+    for (final item in targets) {
+      await markAnnouncementRead(item);
+    }
+    notifyListeners();
+  }
+
+  /// Synchronously claims the pending must-read prompt for this launch.
+  List<HelpAnnouncement>? consumeMustReadPromptIfNeeded() {
+    if (_didPresentMustReadPromptThisLaunch) return null;
+    final pending = pendingMustReadAnnouncements;
+    if (pending.isEmpty) return null;
+    _didPresentMustReadPromptThisLaunch = true;
+    return pending;
+  }
+
+  /// Waits for a late remote announcement fetch, then claims the prompt.
+  ///
+  /// Waiting stops when [remoteAnnouncementsReady] completes or after [timeout],
+  /// matching SwiftHelpCenter's 5 second budget. A failed remote fetch
+  /// suppresses the prompt for this launch instead of showing stale data.
+  Future<List<HelpAnnouncement>?> prepareMustReadPromptIfNeeded({
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    if (_didPresentMustReadPromptThisLaunch) return null;
+
+    if (config.remoteAnnouncementsUrl != null &&
+        !_didCompleteRemoteAnnouncementsFetch) {
+      await Future.any<void>([
+        _remoteAnnouncementsReady.future,
+        Future<void>.delayed(timeout),
+      ]);
+    }
+
+    if (_remoteAnnouncementsFetchFailed) return null;
+    return consumeMustReadPromptIfNeeded();
+  }
+
   /// Clears persisted read state for announcements and version history.
   Future<void> resetReadState() async {
     await storage.reset(
       versionHistoryStorageKey: config.versionHistoryStorageKey,
       announcementStorageKey: config.announcementStorageKey,
+      mustReadAcknowledgementKey: config.mustReadAcknowledgementKey,
     );
     _lastViewedVersionPublishedAt = DateTime.fromMillisecondsSinceEpoch(0);
     _readAnnouncementIds = {};
+    _acknowledgedMustReadIds = {};
+    _didPresentMustReadPromptThisLaunch = false;
+    _remoteAnnouncementsFetchFailed = false;
     notifyListeners();
   }
 
@@ -401,6 +552,8 @@ class AppHelpCenterController extends ChangeNotifier {
   Future<void> fetchRemoteAnnouncements({bool ifNeeded = false}) async {
     if (config.remoteAnnouncementsUrl == null ||
         (ifNeeded && _didFetchRemoteAnnouncements)) {
+      _didCompleteRemoteAnnouncementsFetch = true;
+      _markRemoteAnnouncementsReady();
       return;
     }
     _didFetchRemoteAnnouncements = true;
@@ -409,17 +562,22 @@ class AppHelpCenterController extends ChangeNotifier {
     _remoteErrors.remove('announcements');
     notifyListeners();
     try {
-      final remote = await _announcementService.fetch(config);
+      final result = await _announcementService.fetchWithFlags(config);
       if (generation == _announcementRequestGeneration) {
-        _remoteAnnouncements = remote;
+        _remoteAnnouncements = result.items;
+        _remoteMustReadOverrides = result.mustReadOverrides;
+        _remoteAnnouncementsFetchFailed = false;
       }
     } catch (error) {
       if (generation == _announcementRequestGeneration) {
         _remoteErrors['announcements'] = error;
+        _remoteAnnouncementsFetchFailed = true;
       }
     } finally {
       if (generation == _announcementRequestGeneration) {
         _isLoadingRemoteAnnouncements = false;
+        _didCompleteRemoteAnnouncementsFetch = true;
+        _markRemoteAnnouncementsReady();
         notifyListeners();
       }
     }
@@ -508,6 +666,12 @@ class AppHelpCenterController extends ChangeNotifier {
     }
   }
 
+  void _markRemoteAnnouncementsReady() {
+    if (!_remoteAnnouncementsReady.isCompleted) {
+      _remoteAnnouncementsReady.complete();
+    }
+  }
+
   Future<void> _loadReadState() async {
     final storedDate = await storage.lastViewedVersionPublishedAt(
       config.versionHistoryStorageKey,
@@ -526,6 +690,9 @@ class AppHelpCenterController extends ChangeNotifier {
 
     _readAnnouncementIds = await storage.readAnnouncementIds(
       config.announcementStorageKey,
+    );
+    _acknowledgedMustReadIds = await storage.readAcknowledgedMustReadIds(
+      config.mustReadAcknowledgementKey,
     );
   }
 

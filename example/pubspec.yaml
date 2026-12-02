@@ -18,3 +18,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/announcements.sample.json
+    - assets/training-videos.sample.json
+    - assets/version-supplements.sample.json

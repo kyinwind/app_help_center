@@ -1,12 +1,25 @@
 import 'package:app_help_center/app_help_center.dart';
 import 'package:flutter/material.dart';
 
-void main() {
-  runApp(const ExampleApp());
+void main() => runApp(const ExampleApp());
+
+class ExampleApp extends StatefulWidget {
+  const ExampleApp({super.key});
+
+  @override
+  State<ExampleApp> createState() => _ExampleAppState();
 }
 
-class ExampleApp extends StatelessWidget {
-  const ExampleApp({super.key});
+class _ExampleAppState extends State<ExampleApp> {
+  late final _helpController = AppHelpCenterController(config: _config);
+  late final _localeController = AppHelpCenterLocaleController();
+
+  @override
+  void dispose() {
+    _helpController.dispose();
+    _localeController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -23,18 +36,83 @@ class ExampleApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: AppHelpCenterPage(config: _config),
+      home: MustReadAnnouncementPrompt(
+        controller: _helpController,
+        localeController: _localeController,
+        child: _ExampleHome(
+          controller: _helpController,
+          localeController: _localeController,
+        ),
+      ),
+    );
+  }
+}
+
+class _ExampleHome extends StatelessWidget {
+  const _ExampleHome({
+    required this.controller,
+    required this.localeController,
+  });
+
+  final AppHelpCenterController controller;
+  final AppHelpCenterLocaleController localeController;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('app_help_center example'),
+        actions: [
+          AppHelpCenterButton(
+            config: _config,
+            controller: controller,
+            localeController: localeController,
+          ),
+        ],
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Help center language'),
+              const SizedBox(height: 12),
+              AppHelpCenterLanguageSelector(controller: localeController),
+              const SizedBox(height: 28),
+              FilledButton.icon(
+                onPressed: () => showAppHelpCenter<void>(
+                  context,
+                  config: _config,
+                  controller: controller,
+                  localeController: localeController,
+                ),
+                icon: const Icon(Icons.help_outline),
+                label: const Text('Open help center'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
 
 final _config = AppHelpCenterConfig(
   appName: 'Demo App',
+  accentColor: Colors.deepOrange,
+  unreadColor: Colors.deepOrange,
   supportUrl: Uri.parse('https://example.com/support'),
   ratingUrl: Uri.parse('https://example.com/rate'),
   feedback: HelpFeedbackConfig(
     email: 'feedback@example.com',
     webFormUrl: Uri.parse('https://example.com/feedback'),
+    qqGroup: const HelpQqGroupConfig(
+      groupNumber: '123456789',
+      description: 'Join the demo QQ group for version updates and support.',
+    ),
+    appVersion: '1.0.0',
+    buildNumber: '1',
     submitHandler: (payload) async {
       debugPrint(payload.combinedContent);
     },
@@ -47,6 +125,7 @@ final _config = AppHelpCenterConfig(
       debugPrint('Open your store listing or in-app review flow here.');
     },
   ),
+  remoteAnnouncementsUrl: Uri.parse('https://example.com/announcements.json'),
   remoteVersionSupplementUrl:
       Uri.parse('https://example.com/version-supplements.json'),
   trainingVideos: TrainingVideoConfig(
@@ -70,6 +149,16 @@ final _config = AppHelpCenterConfig(
       linkTitle: 'View project',
       linkUrl: Uri.parse('https://github.com/kyinwind/app_help_center'),
       isPinned: true,
+    ),
+    HelpAnnouncement(
+      id: 'important-data-migration',
+      title: 'Data migration notice',
+      message:
+          'Local data is migrated on first launch. Do not close the app during migration.',
+      publishedAt: DateTime(2026, 12, 2),
+      level: HelpAnnouncementLevel.critical,
+      isPinned: true,
+      mustRead: true,
     ),
     HelpAnnouncement(
       id: 'scheduled-maintenance',

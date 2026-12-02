@@ -6,13 +6,18 @@ class SystemInfoProvider {
   /// Creates a system information provider.
   const SystemInfoProvider();
 
-  /// Collects app name, platform, locale, and Flutter build mode.
+  /// Collects app/version/build, platform, locale, and Flutter build mode.
   String collect({
     required String appName,
     Locale? locale,
+    String? appVersion,
+    String? buildNumber,
   }) {
     return [
       'App: $appName',
+      if (appVersion != null && appVersion.isNotEmpty)
+        'App version: $appVersion',
+      if (buildNumber != null && buildNumber.isNotEmpty) 'Build: $buildNumber',
       'Platform: ${defaultTargetPlatform.name}',
       'Locale: ${locale?.toLanguageTag() ?? PlatformDispatcher.instance.locale.toLanguageTag()}',
       'Flutter mode: ${kReleaseMode ? 'release' : kProfileMode ? 'profile' : 'debug'}',

@@ -1,14 +1,30 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../app_help_center_config.dart';
 import '../l10n/app_help_center_localizations.dart';
+import '../models/app_help_center_locale.dart';
 import '../models/help_feedback.dart';
 import '../services/feedback_service.dart';
 import '../services/help_link_launcher.dart';
 import '../services/system_info_provider.dart';
+
+/// Channels selected when the feedback form opens.
+///
+/// The QQ group is informational: it has no submit path, it only adds group
+/// details to the page. Pre-selecting it next to a form channel would leave the
+/// page with no input fields at all, so it is only pre-selected when it is the
+/// sole available channel.
+Set<HelpFeedbackChannel> defaultFeedbackChannels(HelpFeedbackConfig config) {
+  final formChannels = config.availableChannels
+      .where((channel) => channel != HelpFeedbackChannel.qqGroup)
+      .toList(growable: false);
+  if (formChannels.isEmpty) {
+    return config.availableChannels.toSet();
+  }
+  return formChannels.toSet();
+}
 
 /// Built-in feedback form for configured feedback channels.
 class HelpFeedbackPage extends StatefulWidget {
@@ -18,6 +34,7 @@ class HelpFeedbackPage extends StatefulWidget {
     required this.config,
     this.feedbackService = const FeedbackService(),
     this.systemInfoProvider = const SystemInfoProvider(),
+    this.localeController,
     this.imagePicker,
   });
 
@@ -29,6 +46,9 @@ class HelpFeedbackPage extends StatefulWidget {
 
   /// Provider used to collect system information for feedback.
   final SystemInfoProvider systemInfoProvider;
+
+  /// Optional language controller shared with other help center entries.
+  final AppHelpCenterLocaleController? localeController;
 
   /// Optional ImagePicker injection (for testing).
   /// If null, uses the default ImagePicker.
@@ -55,11 +75,28 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
   void initState() {
     super.initState();
     _includeSystemInfo = _feedback.includeSystemInfo;
-    _selectedChannels = _feedback.availableChannels.toSet();
+    _selectedChannels = defaultFeedbackChannels(_feedback);
+    widget.localeController?.addListener(_handleLocaleChange);
+    widget.localeController?.load();
+  }
+
+  @override
+  void didUpdateWidget(HelpFeedbackPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.localeController != widget.localeController) {
+      oldWidget.localeController?.removeListener(_handleLocaleChange);
+      widget.localeController?.addListener(_handleLocaleChange);
+      widget.localeController?.load();
+    }
+  }
+
+  void _handleLocaleChange() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    widget.localeController?.removeListener(_handleLocaleChange);
     _contentController.dispose();
     _contactController.dispose();
     super.dispose();
@@ -67,11 +104,17 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppHelpCenterLocalizations.of(
-      context,
-      locale: widget.config.locale,
+    final l10n = AppHelpCenterLocalizations(
+      locale: resolveAppHelpCenterLocale(
+        context,
+        localeController: widget.localeController,
+        fallbackLocale: widget.config.locale,
+      ),
       overrides: widget.config.copyOverrides,
     );
+    final showQqGroup = _selectedChannels.contains(HelpFeedbackChannel.qqGroup);
+    final showForm = _selectedChannels
+        .any((channel) => channel != HelpFeedbackChannel.qqGroup);
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.text('feedbackTitle'))),
@@ -92,54 +135,8 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
                     // (mirrors SwiftHelpCenter's FeedbackView.feedbackActions)
                     _FeedbackActions(config: widget.config, l10n: l10n),
                     const SizedBox(height: 18),
-                    TextFormField(
-                      controller: _contentController,
-                      minLines: 6,
-                      maxLines: 12,
-                      textInputAction: TextInputAction.newline,
-                      maxLength: 1700,
-                      buildCounter: (context,
-                          {required currentLength,
-                          required isFocused,
-                          maxLength}) {
-                        return Text(
-                          l10n.format('feedbackCharCount', currentLength),
-                          style: Theme.of(context).textTheme.bodySmall,
-                        );
-                      },
-                      decoration: InputDecoration(
-                        labelText: l10n.text('feedbackContent'),
-                        hintText: l10n.text('feedbackContentHint'),
-                        border: const OutlineInputBorder(),
-                      ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return l10n.text('feedbackRequired');
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: _contactController,
-                      decoration: InputDecoration(
-                        labelText: l10n.text('feedbackContact'),
-                        hintText: l10n.text('feedbackContactHint'),
-                        border: const OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    // Persistent hint so users know a missing contact means no
-                    // reply. Mirrors SwiftHelpCenter's FeedbackView.contactHint.
-                    Text(
-                      l10n.text('feedbackContactNote'),
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
-                    ),
                     if (_feedback.allowChannelSelection &&
                         _feedback.availableChannels.length > 1) ...[
-                      const SizedBox(height: 18),
                       Text(
                         l10n.text('feedbackChannels'),
                         style: Theme.of(context).textTheme.titleSmall,
@@ -157,7 +154,26 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
                                 setState(() {
                                   if (selected) {
                                     _selectedChannels.add(channel);
-                                  } else if (_selectedChannels.length > 1) {
+                                    return;
+                                  }
+                                  if (channel == HelpFeedbackChannel.qqGroup) {
+                                    final hasOtherChannel = _selectedChannels
+                                        .any((item) => item != channel);
+                                    if (hasOtherChannel) {
+                                      _selectedChannels.remove(channel);
+                                    }
+                                    return;
+                                  }
+                                  // Keep at least one form channel selected so
+                                  // deselecting the last one cannot hide the
+                                  // whole form.
+                                  final hasOtherFormChannel =
+                                      _selectedChannels.any(
+                                    (item) =>
+                                        item != channel &&
+                                        item != HelpFeedbackChannel.qqGroup,
+                                  );
+                                  if (hasOtherFormChannel) {
                                     _selectedChannels.remove(channel);
                                   }
                                 });
@@ -165,42 +181,102 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
                             ),
                         ],
                       ),
+                      const SizedBox(height: 12),
                     ],
-                    const SizedBox(height: 12),
-                    // Screenshot picker (only when Discord is selected and allowed)
-                    if (_feedback.allowScreenshots &&
-                        _selectedChannels
-                            .contains(HelpFeedbackChannel.discordWebhook))
-                      _ScreenshotPicker(
-                        attachments: _attachments,
-                        attachmentFilenames: _attachmentFilenames,
-                        maxCount: _feedback.maxScreenshots,
-                        l10n: l10n,
-                        onAdd: _addScreenshot,
-                        onRemove: _removeScreenshot,
+                    if (showForm) ...[
+                      TextFormField(
+                        controller: _contentController,
+                        minLines: 6,
+                        maxLines: 12,
+                        textInputAction: TextInputAction.newline,
+                        maxLength: 1700,
+                        buildCounter: (context,
+                            {required currentLength,
+                            required isFocused,
+                            maxLength}) {
+                          return Text(
+                            l10n.format('feedbackCharCount', currentLength),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          );
+                        },
+                        decoration: InputDecoration(
+                          labelText: l10n.text('feedbackContent'),
+                          hintText: l10n.text('feedbackContentHint'),
+                          border: const OutlineInputBorder(),
+                        ),
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return l10n.text('feedbackRequired');
+                          }
+                          return null;
+                        },
                       ),
-                    const SizedBox(height: 12),
-                    SwitchListTile.adaptive(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(l10n.text('feedbackIncludeSystemInfo')),
-                      value: _includeSystemInfo,
-                      onChanged: (value) {
-                        setState(() {
-                          _includeSystemInfo = value;
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 18),
-                    FilledButton.icon(
-                      onPressed: _isSubmitting ? null : () => _submit(l10n),
-                      icon: _isSubmitting
-                          ? const SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.send_outlined),
-                      label: Text(l10n.text('feedbackSubmit')),
-                    ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _contactController,
+                        decoration: InputDecoration(
+                          labelText: l10n.text('feedbackContact'),
+                          hintText: l10n.text('feedbackContactHint'),
+                          border: const OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      // Persistent hint so users know a missing contact means no
+                      // reply. Mirrors SwiftHelpCenter's FeedbackView.contactHint.
+                      Text(
+                        l10n.text('feedbackContactNote'),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                      ),
+                      const SizedBox(height: 12),
+                      // Screenshot picker (only when Discord is selected and allowed)
+                      if (_feedback.allowScreenshots &&
+                          _selectedChannels
+                              .contains(HelpFeedbackChannel.discordWebhook))
+                        _ScreenshotPicker(
+                          attachments: _attachments,
+                          attachmentFilenames: _attachmentFilenames,
+                          maxCount: _feedback.maxScreenshots,
+                          l10n: l10n,
+                          onAdd: _addScreenshot,
+                          onRemove: _removeScreenshot,
+                        ),
+                      const SizedBox(height: 12),
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(l10n.text('feedbackIncludeSystemInfo')),
+                        value: _includeSystemInfo,
+                        onChanged: (value) {
+                          setState(() {
+                            _includeSystemInfo = value;
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 18),
+                      FilledButton.icon(
+                        onPressed: _isSubmitting ? null : () => _submit(l10n),
+                        icon: _isSubmitting
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.send_outlined),
+                        label: Text(l10n.text('feedbackSubmit')),
+                      ),
+                    ],
+                    // The QQ group is informational, so it is shown in
+                    // addition to the form instead of replacing it.
+                    if (showQqGroup) ...[
+                      if (showForm) const SizedBox(height: 18),
+                      _QqGroupInfo(
+                        config: _feedback.qqGroup!,
+                        l10n: l10n,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -224,7 +300,11 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
       final systemInfo = _includeSystemInfo
           ? widget.systemInfoProvider.collect(
               appName: widget.config.appName,
-              locale: widget.config.locale,
+              // Follow the language actually used by the UI, not the static
+              // config fallback.
+              locale: l10n.locale,
+              appVersion: _feedback.appVersion,
+              buildNumber: _feedback.buildNumber,
             )
           : null;
 
@@ -301,6 +381,91 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
 }
 
 // ---------------------------------------------------------------------------
+// QQ Group (informational channel, mirrors SwiftHelpCenter's FeedbackView)
+// ---------------------------------------------------------------------------
+
+class _QqGroupInfo extends StatelessWidget {
+  const _QqGroupInfo({
+    required this.config,
+    required this.l10n,
+  });
+
+  final HelpQqGroupConfig config;
+  final AppHelpCenterLocalizations l10n;
+
+  Future<void> _copy(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: config.groupNumber));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(l10n.text('feedback.qqGroup.copySuccess'))),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final qrCodeImage = config.qrCodeImage;
+
+    return Card(
+      elevation: 0,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(config.description, style: theme.textTheme.bodyMedium),
+            const SizedBox(height: 14),
+            Text(
+              l10n.text('feedback.qqGroup.number'),
+              style: theme.textTheme.labelLarge,
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    config.groupNumber,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () => _copy(context),
+                  icon: const Icon(Icons.copy_all_outlined, size: 16),
+                  label: Text(l10n.text('feedback.qqGroup.copy')),
+                ),
+              ],
+            ),
+            if (qrCodeImage != null) ...[
+              const SizedBox(height: 14),
+              Semantics(
+                label: l10n.text('feedback.qqGroup.qrCode'),
+                child: Image(
+                  image: qrCodeImage,
+                  width: 180,
+                  height: 180,
+                  fit: BoxFit.contain,
+                  // Nearest-neighbour keeps the QR modules crisp when the
+                  // source asset is smaller than 180px.
+                  filterQuality: FilterQuality.none,
+                  errorBuilder: (_, __, ___) =>
+                      const Icon(Icons.broken_image, size: 48),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                l10n.text('feedback.qqGroup.scanHint'),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Feedback Header (mirrors SwiftHelpCenter's FeedbackView.feedbackHeader)
 // ---------------------------------------------------------------------------
 
@@ -317,19 +482,21 @@ class _FeedbackHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final accent = config.accentColor ?? theme.colorScheme.primary;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
-          width: 48,
-          height: 48,
+          width: 44,
+          height: 44,
           decoration: BoxDecoration(
-            color: theme.colorScheme.primary.withOpacity(0.12),
+            color: accent.withOpacity(0.12),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Icon(
             Icons.bubble_chart_outlined,
-            color: theme.colorScheme.primary,
+            color: accent,
+            size: 22,
           ),
         ),
         const SizedBox(width: 14),

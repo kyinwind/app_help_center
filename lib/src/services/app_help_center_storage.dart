@@ -39,13 +39,39 @@ class AppHelpCenterStorage {
     await (await _prefs).setStringList(key, ids.toList()..sort());
   }
 
-  /// Clears all stored announcement and version read state.
+  /// Reads the persisted language preference value.
+  Future<String?> readLanguagePreference(String key) async {
+    return (await _prefs).getString(key);
+  }
+
+  /// Persists the language preference value.
+  Future<void> setLanguagePreference(String key, String value) async {
+    await (await _prefs).setString(key, value);
+  }
+
+  /// Reads ids of announcements confirmed in the mandatory confirmation dialog.
+  Future<Set<String>> readAcknowledgedMustReadIds(String key) async {
+    return ((await _prefs).getStringList(key) ?? const []).toSet();
+  }
+
+  /// Persists ids of announcements confirmed in the mandatory dialog.
+  Future<void> setAcknowledgedMustReadIds(String key, Set<String> ids) async {
+    await (await _prefs).setStringList(key, ids.toList()..sort());
+  }
+
+  /// Clears all stored announcement, version, and must-read confirmation state.
+  ///
+  /// [mustReadAcknowledgementKey] is optional to keep existing callers working.
   Future<void> reset({
     required String versionHistoryStorageKey,
     required String announcementStorageKey,
+    String mustReadAcknowledgementKey = '',
   }) async {
     final prefs = await _prefs;
     await prefs.remove(versionHistoryStorageKey);
     await prefs.remove(announcementStorageKey);
+    if (mustReadAcknowledgementKey.isNotEmpty) {
+      await prefs.remove(mustReadAcknowledgementKey);
+    }
   }
 }

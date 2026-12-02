@@ -13,15 +13,19 @@ pure Flutter/Dart UI and models.
 - Local and remote announcements.
 - SwiftHelpCenter-compatible announcement JSON.
 - Announcement unread state, pinned items, levels, details link, and expiration.
+- Mandatory must-read announcements with a blocking single/multi-item confirmation window.
 - Version history with latest-only default view and expand-all behavior.
 - Video links for version history items.
 - Local and remotely refreshed training videos with stable-ID merging.
 - FAQ disclosure list with optional remote JSON loading.
-- Built-in feedback form with email, web form, webhook, custom submit channels, screenshot upload, and character-count display.
-- Discord webhook support with multipart image upload.
+- Built-in feedback form with email, QQ group, web form, DingTalk, custom submit channels, and character-count display.
+- QQ group information panel with copyable group number and optional QR image.
+- Discord webhook code is retained but deprecated and no longer shown in the UI.
 - Review prompt manager with dual click/day thresholds, four-button dialog, and persistent silent state.
 - Quick links for URLs, feedback, rating, and support.
 - Built-in Chinese and English copy for generic help center UI.
+- Runtime language switching: system / Simplified Chinese / English.
+- Optional accent and unread color overrides.
 - Advanced caller copy overrides for product-specific wording tweaks.
 - Light and dark theme support through Flutter `ThemeData`.
 
@@ -29,7 +33,7 @@ pure Flutter/Dart UI and models.
 
 ```yaml
 dependencies:
-  app_help_center: ^0.2.7
+  app_help_center: ^0.2.10
 ```
 
 ### Flutter SDK compatibility
@@ -54,7 +58,12 @@ final config = AppHelpCenterConfig(
   feedback: HelpFeedbackConfig(
     email: 'feedback@example.com',
     webFormUrl: Uri.parse('https://example.com/feedback'),
-    discordWebhookUrl: Uri.parse('https://discord.com/api/webhooks/...'),
+    qqGroup: const HelpQqGroupConfig(
+      groupNumber: '123456789',
+      description: 'Join our QQ group for updates and support.',
+    ),
+    appVersion: '1.0.0',
+    buildNumber: '1',
     dingTalkWebhookUrl:
         Uri.parse('https://oapi.dingtalk.com/robot/send?access_token=...'),
     dingTalkContentBuilder: (payload) => payload.combinedContent,
@@ -246,6 +255,92 @@ AppHelpCenterConfig(
 );
 ```
 
+## Mandatory Announcements
+
+Set `mustRead: true` on an announcement to require explicit acknowledgement.
+All pending must-read announcements are combined into one blocking dialog; the
+only action is **I understand**. Closing by barrier or back gesture is disabled.
+Confirmation is stored separately from read state, so `markAllAsRead()` does not
+replace it, and the dialog will not appear again after a confirmed item.
+
+```dart
+HelpAnnouncement(
+  id: 'migration-notes',
+  title: 'Data migration',
+  message: 'Local data will be migrated on first launch.',
+  publishedAt: DateTime(2026, 12, 2),
+  level: HelpAnnouncementLevel.critical,
+  mustRead: true,
+)
+```
+
+Remote JSON supports the same field:
+
+```json
+[
+  {
+    "id": "migration-notes",
+    "title": "Data migration",
+    "message": "Local data will be migrated on first launch.",
+    "publishedAt": "2026-12-02",
+    "level": "critical",
+    "mustRead": true
+  }
+]
+```
+
+A remote item that omits `mustRead` inherits the local value for the same `id`;
+an explicit `true` or `false` overrides it. When a remote announcements URL is
+configured, the prompt waits up to 5 seconds for the remote response. A failed
+remote fetch suppresses the prompt for that launch.
+
+Mount the prompt **inside** `MaterialApp.home` so it can find a `Navigator`:
+
+```dart
+final controller = AppHelpCenterController(config: config);
+
+MaterialApp(
+  home: MustReadAnnouncementPrompt(
+    controller: controller,
+    child: MyHomePage(),
+  ),
+);
+```
+
+The prompt is claimed once per process, so several controllers (multiple
+windows, re-created controllers) never show it twice. On startup it only
+refreshes announcements; pass `remoteSources` to `controller.load()` when you
+want a partial refresh in your own code:
+
+```dart
+await controller.load(
+  remoteSources: const {HelpCenterRemoteSource.announcements},
+);
+```
+
+Pass the same `controller` to `AppHelpCenterPage`, `AppHelpCenterButton`, or
+`showAppHelpCenter` so they share read and confirmation state.
+
+## QQ Group Feedback
+
+The host provides the group number and description as strings. The QR image is
+optional and uses Flutter's `ImageProvider`, so `AssetImage`, `NetworkImage`,
+and `MemoryImage` are all supported.
+
+```dart
+HelpFeedbackConfig(
+  qqGroup: HelpQqGroupConfig(
+    groupNumber: '123456789',
+    description: 'Join our QQ group for version updates and support.',
+    qrCodeImage: AssetImage('assets/qq_group_qr.png'),
+  ),
+)
+```
+
+Selecting the QQ group channel replaces the submission form with an
+informational panel: description, group number, a copy button, and the optional
+QR image. There is no network submission for this channel.
+
 ## Feedback
 
 Feedback is configured through `AppHelpCenterConfig`. There is no separate
@@ -261,7 +356,12 @@ AppHelpCenterConfig(
   feedback: HelpFeedbackConfig(
     email: 'feedback@example.com',
     webFormUrl: Uri.parse('https://example.com/feedback'),
-    discordWebhookUrl: Uri.parse('https://discord.com/api/webhooks/...'),
+    qqGroup: const HelpQqGroupConfig(
+      groupNumber: '123456789',
+      description: 'Join our QQ group for updates and support.',
+    ),
+    appVersion: '1.0.0',
+    buildNumber: '1',
     dingTalkWebhookUrl: Uri.parse('https://oapi.dingtalk.com/robot/send?...'),
     dingTalkContentBuilder: (payload) => payload.combinedContent,
     submitHandler: (payload) async {
@@ -275,10 +375,15 @@ AppHelpCenterConfig(
 Available channels:
 
 - Email through `mailto:`.
+- QQ group (informational panel: description, copyable number, optional QR image).
 - Web form URL.
-- Discord webhook (with multipart image upload support).
 - DingTalk webhook.
 - Custom submit handler.
+
+Discord is deprecated and no longer appears in `availableChannels` or the UI.
+The enum value, configuration field, sending code, and screenshot code remain
+available for compatibility. Hosts that configured only Discord must add email,
+QQ group, DingTalk, or a custom handler before upgrading.
 
 ### DingTalk Message Content
 
@@ -299,15 +404,15 @@ If `dingTalkContentBuilder` is omitted, DingTalk receives
 
 ### Screenshots
 
-The feedback page includes a screenshot picker when `discordWebhookUrl` is
-configured. Tap the add button to pick images from your device gallery. Up to
-5 screenshots can be attached per submission.
+The screenshot picker code and multipart upload implementation are retained for
+compatibility, but Discord is no longer selectable in the feedback UI, so the
+picker is not shown in the default flow. QQ group, email, web form, DingTalk,
+and custom channels do not use screenshots.
 
 ```dart
 HelpFeedbackConfig(
-  discordWebhookUrl: Uri.parse('https://discord.com/api/webhooks/...'),
-  allowScreenshots: true,   // default: true when channel supports it
-  maxScreenshots: 5,        // default: 5
+  allowScreenshots: true,   // retained for compatibility
+  maxScreenshots: 5,
 );
 ```
 
@@ -516,8 +621,10 @@ version name without the leading `v`.
 ## Internationalization and API Responsibilities
 
 `app_help_center` has built-in English and Chinese copy for the generic help
-center UI. The plugin chooses copy from `AppHelpCenterConfig.locale`; if `locale`
-is omitted, it falls back to `Localizations.localeOf(context)`.
+center UI. The plugin chooses copy from an optional
+`AppHelpCenterLocaleController`; without one it uses `AppHelpCenterConfig.locale`,
+and finally falls back to `Localizations.localeOf(context)`. See
+[Language Switching](#language-switching) for runtime switching.
 
 ```dart
 AppHelpCenterPage(
@@ -583,6 +690,35 @@ Use `copyOverrides` only to adjust a few built-in plugin labels. Do not use it
 as a full translation table. If the generic built-in wording is wrong or missing
 for a locale, fix it in `AppHelpCenterLocalizations` so every host app benefits.
 
+## Language Switching
+
+Create one `AppHelpCenterLocaleController` and pass it to every help center
+entry. The preference is persisted under `app_help_center.language_preference`
+(pass `storageKey` to reuse your own settings key) and has three states: follow
+system, Simplified Chinese, and English.
+
+```dart
+final localeController = AppHelpCenterLocaleController();
+
+AppHelpCenterPage(
+  config: config,
+  localeController: localeController,
+);
+
+AppHelpCenterButton(
+  config: config,
+  localeController: localeController,
+);
+
+// Put this in your own settings screen.
+AppHelpCenterLanguageSelector(controller: localeController);
+```
+
+The effective locale priority is `localeController` → `config.locale` → device
+locale from `Localizations.localeOf(context)`. `config.locale` is now a fallback
+only. `MustReadAnnouncementPrompt` also accepts the controller and refreshes an
+open dialog when the preference changes.
+
 ## Platform Notes
 
 The core help center UI, models, remote announcements, unread state, and
@@ -605,8 +741,15 @@ and custom platform integrations are planned for later versions.
 SwiftHelpCenter is a Swift Package for macOS and iOS apps. `app_help_center`
 rebuilds the same product idea for Flutter apps without binding to SwiftUI,
 AppKit, or UIKit. Key features including announcements, version history,
-feedback, review prompt manager, and remote data fetching have been ported
-to pure Dart/Flutter.
+feedback, review prompt manager, mandatory announcements, QQ group feedback,
+runtime language switching, and remote data fetching have been ported to pure
+Dart/Flutter.
+
+The two packages use independent version numbers; a Flutter release does not
+try to match a SwiftHelpCenter version number. App Store update detection and
+SwiftHelpCenter 0.2.8's localization cache are intentionally not ported: the
+Flutter build has no App Store lookup layer and uses constant map lookups for
+built-in copy.
 
 ## License
 

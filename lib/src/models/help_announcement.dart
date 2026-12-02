@@ -26,6 +26,8 @@ class HelpAnnouncement {
     this.linkUrl,
     this.isPinned = false,
     this.expiresAt,
+    this.mustRead = false,
+    this.mustReadWasExplicit = false,
   });
 
   /// Stable identifier used for read-state tracking and remote merging.
@@ -55,6 +57,16 @@ class HelpAnnouncement {
   /// Optional expiration date after which the announcement is hidden.
   final DateTime? expiresAt;
 
+  /// Whether this announcement must be acknowledged in a blocking dialog.
+  final bool mustRead;
+
+  /// Whether [mustRead] was explicitly provided by the source.
+  ///
+  /// Internal merge metadata: a remote JSON that omits `mustRead` must not
+  /// clear a locally configured `mustRead: true` for the same id. Most hosts
+  /// do not need to set this directly.
+  final bool mustReadWasExplicit;
+
   /// Whether expiresAt has passed.
   bool get isExpired {
     final expiresAt = this.expiresAt;
@@ -81,6 +93,40 @@ class HelpAnnouncement {
       isPinned:
           json['isPinned'] as bool? ?? json['is_pinned'] as bool? ?? false,
       expiresAt: _parseDate(json['expiresAt'] ?? json['expires_at']),
+      mustRead: (json['mustRead'] ?? json['must_read']) as bool? ?? false,
+      // Only a real boolean counts as explicit: `"mustRead": null` must not
+      // clear a locally configured `mustRead: true` for the same id.
+      mustReadWasExplicit:
+          json['mustRead'] is bool || json['must_read'] is bool,
+    );
+  }
+
+  /// Creates a copy with selected fields replaced.
+  HelpAnnouncement copyWith({
+    String? id,
+    String? title,
+    String? message,
+    DateTime? publishedAt,
+    HelpAnnouncementLevel? level,
+    String? linkTitle,
+    Uri? linkUrl,
+    bool? isPinned,
+    DateTime? expiresAt,
+    bool? mustRead,
+    bool? mustReadWasExplicit,
+  }) {
+    return HelpAnnouncement(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      message: message ?? this.message,
+      publishedAt: publishedAt ?? this.publishedAt,
+      level: level ?? this.level,
+      linkTitle: linkTitle ?? this.linkTitle,
+      linkUrl: linkUrl ?? this.linkUrl,
+      isPinned: isPinned ?? this.isPinned,
+      expiresAt: expiresAt ?? this.expiresAt,
+      mustRead: mustRead ?? this.mustRead,
+      mustReadWasExplicit: mustReadWasExplicit ?? this.mustReadWasExplicit,
     );
   }
 
@@ -96,6 +142,7 @@ class HelpAnnouncement {
       if (linkUrl != null) 'linkURL': linkUrl.toString(),
       'isPinned': isPinned,
       if (expiresAt != null) 'expiresAt': expiresAt!.toIso8601String(),
+      'mustRead': mustRead,
     };
   }
 

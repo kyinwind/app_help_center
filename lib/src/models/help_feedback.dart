@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:flutter/painting.dart';
+
 /// Submission channel supported by the built-in feedback form.
 enum HelpFeedbackChannel {
   /// Opens an email client with a prefilled message.
@@ -9,6 +11,7 @@ enum HelpFeedbackChannel {
   webForm,
 
   /// Sends feedback to a Discord webhook.
+  @Deprecated('Discord is deprecated; use QQ group, email, or DingTalk.')
   discordWebhook,
 
   /// Sends feedback to a DingTalk robot webhook.
@@ -16,6 +19,34 @@ enum HelpFeedbackChannel {
 
   /// Calls the app-provided custom submit handler.
   custom,
+
+  /// Shows an informational QQ group panel instead of a submission form.
+  qqGroup,
+}
+
+/// Informational QQ group channel provided by the host app.
+class HelpQqGroupConfig {
+  /// Creates a QQ group channel configuration.
+  const HelpQqGroupConfig({
+    required this.groupNumber,
+    required this.description,
+    this.qrCodeImage,
+  });
+
+  /// QQ group number shown and copied to the clipboard.
+  final String groupNumber;
+
+  /// Host-provided description shown above the group number.
+  final String description;
+
+  /// Optional QR code image supplied by the host.
+  ///
+  /// Use `AssetImage`, `NetworkImage`, or `MemoryImage` as appropriate.
+  final ImageProvider? qrCodeImage;
+
+  /// Whether both required strings are non-empty.
+  bool get isValid =>
+      groupNumber.trim().isNotEmpty && description.trim().isNotEmpty;
 }
 
 /// Callback used to submit feedback to an app-owned destination.
@@ -34,11 +65,14 @@ class HelpFeedbackConfig {
   const HelpFeedbackConfig({
     this.email,
     this.webFormUrl,
+    this.qqGroup,
     this.discordWebhookUrl,
     this.dingTalkWebhookUrl,
     this.dingTalkContentBuilder,
     this.submitHandler,
     this.subject = 'App Feedback',
+    this.appVersion,
+    this.buildNumber,
     this.includeSystemInfo = true,
     this.allowChannelSelection = true,
     this.allowScreenshots = true,
@@ -51,7 +85,11 @@ class HelpFeedbackConfig {
   /// URL opened by the web form channel.
   final Uri? webFormUrl;
 
+  /// Informational QQ group channel.
+  final HelpQqGroupConfig? qqGroup;
+
   /// Discord webhook URL used by the Discord channel.
+  @Deprecated('Discord is deprecated; use QQ group, email, or DingTalk.')
   final Uri? discordWebhookUrl;
 
   /// DingTalk robot webhook URL used by the DingTalk channel.
@@ -65,6 +103,12 @@ class HelpFeedbackConfig {
 
   /// Email subject used by the email channel.
   final String subject;
+
+  /// Optional app version included in collected system information.
+  final String? appVersion;
+
+  /// Optional build number included in collected system information.
+  final String? buildNumber;
 
   /// Whether the feedback form includes collected system information by default.
   final bool includeSystemInfo;
@@ -87,8 +131,8 @@ class HelpFeedbackConfig {
   List<HelpFeedbackChannel> get availableChannels {
     return [
       if (email != null && email!.isNotEmpty) HelpFeedbackChannel.email,
+      if (qqGroup != null && qqGroup!.isValid) HelpFeedbackChannel.qqGroup,
       if (webFormUrl != null) HelpFeedbackChannel.webForm,
-      if (discordWebhookUrl != null) HelpFeedbackChannel.discordWebhook,
       if (dingTalkWebhookUrl != null) HelpFeedbackChannel.dingTalkWebhook,
       if (submitHandler != null) HelpFeedbackChannel.custom,
     ];

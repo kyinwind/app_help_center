@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../app_help_center_config.dart';
 import '../app_help_center_controller.dart';
 import '../l10n/app_help_center_localizations.dart';
+import '../l10n/date_formatting.dart';
+import '../models/app_help_center_locale.dart';
 import '../models/help_announcement.dart';
 import '../models/help_quick_link.dart';
 import '../models/training_video.dart';
@@ -18,6 +19,7 @@ class AppHelpCenterPage extends StatefulWidget {
     super.key,
     required this.config,
     this.controller,
+    this.localeController,
     this.title,
     this.subtitle,
   });
@@ -27,6 +29,9 @@ class AppHelpCenterPage extends StatefulWidget {
 
   /// Optional external controller for badges or shared state.
   final AppHelpCenterController? controller;
+
+  /// Optional language controller shared with other help center entries.
+  final AppHelpCenterLocaleController? localeController;
 
   /// Optional header title override.
   final String? title;
@@ -51,6 +56,8 @@ class _AppHelpCenterPageState extends State<AppHelpCenterPage> {
     _controller =
         widget.controller ?? AppHelpCenterController(config: widget.config);
     _controller.addListener(_handleControllerChange);
+    widget.localeController?.addListener(_handleControllerChange);
+    widget.localeController?.load();
     _controller.load(refreshRemote: widget.config.refreshRemoteOnOpen);
 
     // Listen for review prompt state changes
@@ -61,8 +68,19 @@ class _AppHelpCenterPageState extends State<AppHelpCenterPage> {
   }
 
   @override
+  void didUpdateWidget(AppHelpCenterPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.localeController != widget.localeController) {
+      oldWidget.localeController?.removeListener(_handleControllerChange);
+      widget.localeController?.addListener(_handleControllerChange);
+      widget.localeController?.load();
+    }
+  }
+
+  @override
   void dispose() {
     _controller.removeListener(_handleControllerChange);
+    widget.localeController?.removeListener(_handleControllerChange);
     final manager = _controller.reviewPromptManager;
     if (manager != null) {
       manager.removeListener(_handleReviewPromptChange);
@@ -81,9 +99,12 @@ class _AppHelpCenterPageState extends State<AppHelpCenterPage> {
     final manager = _controller.reviewPromptManager;
     if (manager == null || !manager.shouldShowPrompt) return;
 
-    final l10n = AppHelpCenterLocalizations.of(
-      context,
-      locale: widget.config.locale,
+    final l10n = AppHelpCenterLocalizations(
+      locale: resolveAppHelpCenterLocale(
+        context,
+        localeController: widget.localeController,
+        fallbackLocale: widget.config.locale,
+      ),
       overrides: widget.config.copyOverrides,
     );
     showReviewPromptDialog(context, manager, l10n);
@@ -97,9 +118,12 @@ class _AppHelpCenterPageState extends State<AppHelpCenterPage> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppHelpCenterLocalizations.of(
-      context,
-      locale: widget.config.locale,
+    final l10n = AppHelpCenterLocalizations(
+      locale: resolveAppHelpCenterLocale(
+        context,
+        localeController: widget.localeController,
+        fallbackLocale: widget.config.locale,
+      ),
       overrides: widget.config.copyOverrides,
     );
 
@@ -143,7 +167,11 @@ class _AppHelpCenterPageState extends State<AppHelpCenterPage> {
                         });
                       },
                     ),
-                    _QuickLinksSection(controller: _controller, l10n: l10n),
+                    _QuickLinksSection(
+                      controller: _controller,
+                      l10n: l10n,
+                      localeController: widget.localeController,
+                    ),
                     _TrainingVideosSection(
                       controller: _controller,
                       l10n: l10n,
@@ -186,6 +214,7 @@ class _HeaderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final accent = controller.config.accentColor ?? theme.colorScheme.primary;
     final actions = <Widget>[
       if (controller.config.supportUrl != null ||
           controller.config.onOpenSupport != null)
@@ -216,12 +245,12 @@ class _HeaderCard extends StatelessWidget {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withOpacity(0.12),
+                    color: accent.withOpacity(0.12),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Icon(
                     Icons.help_outline,
-                    color: theme.colorScheme.primary,
+                    color: accent,
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -372,16 +401,19 @@ class _AnnouncementCardState extends State<_AnnouncementCard> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final levelColor = _levelColor(theme, widget.item.level);
+    final accent =
+        widget.controller.config.accentColor ?? theme.colorScheme.primary;
+    final levelColor = _levelColor(theme, widget.item.level, accent);
+    final unreadColor =
+        widget.controller.config.unreadColor ?? theme.colorScheme.error;
 
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
         side: BorderSide(
-          color: widget.isUnread
-              ? theme.colorScheme.error
-              : theme.colorScheme.outlineVariant,
+          color:
+              widget.isUnread ? unreadColor : theme.colorScheme.outlineVariant,
         ),
       ),
       child: Padding(
@@ -424,7 +456,7 @@ class _AnnouncementCardState extends State<_AnnouncementCard> {
                             if (widget.isUnread)
                               _Badge(
                                 label: widget.l10n.text('new'),
-                                color: theme.colorScheme.error,
+                                color: unreadColor,
                               ),
                             if (widget.summaryText != null)
                               _Badge(
@@ -442,9 +474,10 @@ class _AnnouncementCardState extends State<_AnnouncementCard> {
                             Text(widget.item.title,
                                 style: theme.textTheme.titleSmall),
                             Text(
-                              DateFormat.yMMMd(
-                                      widget.l10n.locale.toLanguageTag())
-                                  .format(widget.item.publishedAt),
+                              formatHelpCenterDate(
+                                widget.l10n.locale,
+                                widget.item.publishedAt,
+                              ),
                               style: theme.textTheme.bodySmall,
                             ),
                           ],
@@ -520,6 +553,8 @@ class _TrainingVideosSectionState extends State<_TrainingVideosSection> {
               ? items
               : items.take(collapsedCount).toList(growable: false);
           final theme = Theme.of(context);
+          final accent =
+              widget.controller.config.accentColor ?? theme.colorScheme.primary;
 
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -533,16 +568,16 @@ class _TrainingVideosSectionState extends State<_TrainingVideosSection> {
                     children: [
                       if (!_expanded) ...[
                         Container(
-                          width: 36,
-                          height: 36,
+                          width: 34,
+                          height: 34,
                           decoration: BoxDecoration(
-                            color: theme.colorScheme.primary.withOpacity(0.12),
+                            color: accent.withOpacity(0.12),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Icon(
                             Icons.ondemand_video_outlined,
-                            color: theme.colorScheme.primary,
-                            size: 20,
+                            color: accent,
+                            size: 17,
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -647,10 +682,12 @@ class _QuickLinksSection extends StatelessWidget {
   const _QuickLinksSection({
     required this.controller,
     required this.l10n,
+    this.localeController,
   });
 
   final AppHelpCenterController controller;
   final AppHelpCenterLocalizations l10n;
+  final AppHelpCenterLocaleController? localeController;
 
   @override
   Widget build(BuildContext context) {
@@ -686,6 +723,7 @@ class _QuickLinksSection extends StatelessWidget {
                       builder: (_) => HelpFeedbackPage(
                         config: controller.config,
                         feedbackService: controller.feedbackService,
+                        localeController: localeController,
                       ),
                     ),
                   );
@@ -866,14 +904,14 @@ class _VersionHistoryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final unreadColor =
+        controller.config.unreadColor ?? theme.colorScheme.error;
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
         side: BorderSide(
-          color: isUnread
-              ? theme.colorScheme.error
-              : theme.colorScheme.outlineVariant,
+          color: isUnread ? unreadColor : theme.colorScheme.outlineVariant,
         ),
       ),
       child: Padding(
@@ -886,14 +924,12 @@ class _VersionHistoryCard extends StatelessWidget {
               runSpacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (isUnread) _UnreadDot(color: theme.colorScheme.error),
+                if (isUnread) _UnreadDot(color: unreadColor),
                 Text(item.versionName, style: theme.textTheme.titleMedium),
                 if (isUnread)
-                  _Badge(
-                      label: l10n.text('new'), color: theme.colorScheme.error),
+                  _Badge(label: l10n.text('new'), color: unreadColor),
                 Text(
-                  DateFormat.yMMMd(l10n.locale.toLanguageTag())
-                      .format(item.publishedAt),
+                  formatHelpCenterDate(l10n.locale, item.publishedAt),
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -1104,10 +1140,14 @@ IconData _levelIcon(HelpAnnouncementLevel level) {
   }
 }
 
-Color _levelColor(ThemeData theme, HelpAnnouncementLevel level) {
+Color _levelColor(
+  ThemeData theme,
+  HelpAnnouncementLevel level,
+  Color accentColor,
+) {
   switch (level) {
     case HelpAnnouncementLevel.info:
-      return theme.colorScheme.primary;
+      return accentColor;
     case HelpAnnouncementLevel.success:
       return Colors.green;
     case HelpAnnouncementLevel.warning:

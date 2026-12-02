@@ -1,0 +1,28 @@
+[
+  {
+    "id": "important-data-migration",
+    "title": "Data migration notice",
+    "message": "From this version on, local data is migrated to the new format on first launch. Do not close the app during migration.",
+    "publishedAt": "2026-12-02",
+    "level": "critical",
+    "linkTitle": "Read migration guide",
+    "linkURL": "https://example.com/migration",
+    "isPinned": true,
+    "mustRead": true
+  },
+  {
+    "id": "service-address-change",
+    "title": "Sync service address change",
+    "message": "The sync service moved to a new domain. The old address will stop working at the end of this month.",
+    "publishedAt": "2026-12-01",
+    "level": "warning",
+    "mustRead": true
+  },
+  {
+    "id": "routine-maintenance",
+    "title": "Scheduled maintenance",
+    "message": "Support pages may be briefly unavailable during maintenance.",
+    "publishedAt": "2026-11-28",
+    "level": "info"
+  }
+]

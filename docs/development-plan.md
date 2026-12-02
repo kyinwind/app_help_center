@@ -15,7 +15,7 @@
 
 ## 1. 包基础工程
 
-- [x] 在 `/Users/yangxuehui/Documents/dev_open_source/app_help_center` 创建 Flutter package 骨架。
+- [x] 创建 Flutter package 骨架。
 - [x] 更新 `pubspec.yaml` 的 pub.dev 元信息。
 - [x] 添加核心依赖：`url_launcher`、`shared_preferences`、`http`、`intl`。
 - [x] 建立 `lib/src/` 源码目录结构。
@@ -113,19 +113,29 @@
 
 ## 9. 第三阶段：评分提醒管理
 
-- [ ] 设计 `ReviewPromptConfig`。
-- [ ] 实现使用次数阈值。
-- [ ] 实现使用天数阈值。
-- [ ] 实现“稍后再说”逻辑。
-- [ ] 实现“不再提醒”逻辑。
-- [ ] 实现评分提醒弹窗。
-- [ ] 实现多平台商店链接打开工具。
-- [ ] 补充测试和 README 示例。
+- [x] 设计 `ReviewPromptConfig`。
+- [x] 实现使用次数阈值。
+- [x] 实现使用天数阈值。
+- [x] 实现“稍后再说”逻辑。
+- [x] 实现“不再提醒”逻辑。
+- [x] 实现评分提醒弹窗。
+- [x] 实现多平台商店链接打开工具。
+- [x] 补充测试和 README 示例。
 
 ## 10. 第四阶段：多平台打磨
 
-- [ ] 优化桌面端布局。
-- [ ] 优化移动端布局。
+- [x] 优化桌面端布局。
+- [x] 优化移动端布局。
 - [ ] 添加 pub.dev 展示截图。
 - [x] 添加 CHANGELOG。
-- [x] 运行 pub.dev dry-run 验证。
+- [x] 运行 pub.dev dry-run 验证（2 个警告：git 未提交、`docs` 目录名；1 个提示：0.2.8 → 0.2.10 跳号）。
+
+## 11. 第五阶段：同步 SwiftHelpCenter 能力（0.2.10）
+
+- [x] 必读公告：模型、远程显式标记、确认持久化、单/多条确认弹窗、启动等待与失败策略。
+- [x] QQ 群反馈渠道与 Discord UI 弃用（代码保留）。
+- [x] 运行时语言切换：三态偏好、持久化、各入口接入、可选选择器。
+- [x] 强调色/未读色覆盖、反馈系统信息补充版本与 build、图标规格统一。
+- [x] 同步 README、CHANGELOG、映射文档、example 样例与测试。
+- [x] 统一 pubspec / CHANGELOG / README 为 0.2.10。
+- [ ] 打 0.2.10 tag 并推送（等待用户确认）。

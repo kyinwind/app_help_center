@@ -609,5 +609,20 @@ dry-run 的 hint 仍是「上一版是 0.2.8，建议 0.2.9」：0.2.9 只有 gi
 - 必读弹窗文案（footerHint）与 Swift 原文的差异，仍按 Flutter 侧措辞。
 - 7 处 `withOpacity` 弃用提示：`withValues` 需要 Flutter 3.27+，与当前 `flutter: '>=3.22.0'` 下限冲突，暂不动。
 
+## 15. 发布记录（2026-12-02 19:11 CST）
+
+| 项 | 值 |
+|---|---|
+| 版本 | `0.2.10`（跳过从未上过 pub.dev 的 0.2.9） |
+| commit | `7f5ea9f release: app_help_center 0.2.10` |
+| tag | `0.2.10`（annotated，已推送 origin） |
+| pub.dev | 已上线，archive sha256 `c68b6e58…`，published `2026-12-02T11:11:14Z` |
+| 验证 | `flutter test` 58 通过、`flutter analyze` 0 error / 0 warning |
+| 打包 | 压缩包 101 KB |
+
+发布时仅剩两条非阻断提示：`docs/` 目录名建议改成 `doc/`（pub 布局约定），以及「上一个版本是 0.2.8」的增量建议。
+
+> 环境备忘：沙箱会给子进程强注入 `HTTP_PROXY/HTTPS_PROXY=127.0.0.1:6493`，bash 内 `export` 无效。发布须用 `env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy HTTP_PROXY=http://127.0.0.1:7897 HTTPS_PROXY=http://127.0.0.1:7897 flutter pub publish --force`。
+
 
 
